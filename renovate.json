@@ -1,0 +1,55 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "enabledManagers": ["gomod", "github-actions", "dockerfile", "mise", "pre-commit", "custom.regex"],
+  "automergeType": "pr",
+  "platformAutomerge": true,
+  "prHourlyLimit": 1,
+  "postUpdateOptions": ["gomodTidy"],
+  "dockerfile": {
+    "managerFilePatterns": ["/(^|/)Containerfile$/"]
+  },
+  "pre-commit": {
+    "enabled": true
+  },
+  "customManagers": [
+    {
+      "description": "Tool versions in workflow steps (pre-commit, gitlint-core, golangci-lint, govulncheck, pinact), each marked by a '# renovate: datasource=... depName=...' comment on the line before.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.ya?ml$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>\\S+)\\s+[^\\n]*?(?<currentValue>v?\\d+\\.\\d+\\.\\d+)"
+      ]
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Automerge low-risk updates (patch bumps and pin updates)",
+      "matchUpdateTypes": ["patch", "pin"],
+      "automerge": true
+    },
+    {
+      "description": "Automerge minor GitHub Actions updates (SHA-pinned, low-risk)",
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["minor"],
+      "automerge": true
+    },
+    {
+      "description": "Keep the Go toolchain in one human-reviewed PR: go.mod, mise.toml and the Containerfile build stage must name the same version.",
+      "matchPackageNames": ["go", "golang", "docker.io/library/golang"],
+      "groupName": "go toolchain",
+      "automerge": false
+    },
+    {
+      "description": "Group base image digest refreshes for the Containerfile into one PR.",
+      "matchManagers": ["dockerfile"],
+      "matchUpdateTypes": ["digest"],
+      "groupName": "container base image digests"
+    },
+    {
+      "description": "pinact is installed by URL with a sha256 check in ci.yml: a person updates the checksum with the version.",
+      "matchDepNames": ["suzuki-shunsuke/pinact"],
+      "automerge": false
+    }
+  ]
+}

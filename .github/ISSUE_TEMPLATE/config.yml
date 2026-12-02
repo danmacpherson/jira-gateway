@@ -1,0 +1,7 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/fullsend-ai/jira-gateway/security/advisories/new
+    about: >
+      Report vulnerabilities privately through the Security tab, not in a
+      public issue. See SECURITY.md.

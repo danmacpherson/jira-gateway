@@ -1,0 +1,7 @@
+# Pin Go for local builds, tests and `make lint`.
+# Activate: https://mise.jdx.dev/getting-started.html#activate-mise
+# First time in a clone or worktree: `mise trust`, then `cd` into the repo.
+# go.mod sets the minimum Go version; this is the toolchain the Containerfile
+# build stage also uses.
+[tools]
+go = "1.27.4"

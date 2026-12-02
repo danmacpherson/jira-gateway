@@ -1,0 +1,19 @@
+# The real grant table and the rendered config stay out of git.
+/deploy/grants.json
+/deploy/gateway.local.env
+/deploy/*.local.env
+/deploy/out/
+
+# Build and test output.
+/jira-gateway
+coverage.out
+coverage.html
+*.coverprofile
+__pycache__/
+
+# Local tool and editor state.
+.claude/
+.idea/
+.vscode/
+*.swp
+.DS_Store

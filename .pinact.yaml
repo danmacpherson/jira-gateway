@@ -1,0 +1,7 @@
+# pinact checks that every action is pinned to a full commit SHA.
+# Same setup as the fullsend repository; run by the pinact pre-commit hook.
+version: 3
+
+files:
+  - pattern: ".github/workflows/*.yml"
+  - pattern: ".github/workflows/*.yaml"

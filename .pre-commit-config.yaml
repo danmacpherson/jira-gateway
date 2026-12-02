@@ -1,0 +1,78 @@
+# Install once per clone: pre-commit install
+# Run everything: pre-commit run --all-files (or make pre-commit)
+default_install_hook_types: [pre-commit, commit-msg]
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-yaml
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+      - id: detect-private-key
+      - id: check-added-large-files
+        args: ["--maxkb=1000"]
+      - id: check-merge-conflict
+      - id: check-json
+      - id: check-toml
+      - id: mixed-line-ending
+
+  - repo: https://github.com/jorisroovers/gitlint
+    rev: v0.19.1
+    hooks:
+      - id: gitlint
+        stages: [commit-msg]
+
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.11.0.1
+    hooks:
+      - id: shellcheck
+        files: ^deploy/.*\.sh$
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+        files: ^deploy/.*\.py$
+      - id: ruff-format
+        files: ^deploy/.*\.py$
+
+  - repo: https://github.com/rhysd/actionlint
+    rev: v1.7.12
+    hooks:
+      - id: actionlint
+
+  # These use the Go toolchain and golangci-lint on your PATH (see mise.toml).
+  - repo: local
+    hooks:
+      - id: golangci-lint
+        name: golangci-lint run
+        entry: golangci-lint run ./...
+        language: system
+        types: [go]
+        pass_filenames: false
+
+      # Checks that every action is pinned to a full commit SHA. CI installs
+      # pinact (ci.yml); locally the hook is skipped when pinact is missing.
+      - id: pinact
+        name: pinact (SHA-pin check)
+        entry: >-
+          bash -c 'if command -v pinact >/dev/null; then exec pinact run --fix=false --no-api;
+          elif [ -n "${CI:-}" ]; then echo "pinact is required in CI" >&2; exit 1;
+          else echo "pinact not installed, skipped"; fi'
+        language: system
+        files: ^(\.github/workflows/|\.pinact\.yaml$)
+        pass_filenames: false
+
+      - id: go-mod-tidy
+        name: go mod tidy check
+        entry: go mod tidy -diff
+        language: system
+        files: (\.go|^go\.mod|^go\.sum)$
+        pass_filenames: false

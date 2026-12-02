@@ -1,0 +1,128 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  merge_group:
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels its older runs; main and merge queue
+# runs always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install pre-commit
+        # renovate: datasource=pypi depName=pre-commit
+        run: python -m pip install --quiet "pre-commit==4.7.0"
+      # The pinact pre-commit hook checks that every action is SHA-pinned.
+      # Renovate bumps the version below; update the sha256 by hand.
+      - name: Install pinact
+        run: |
+          # renovate: datasource=github-releases depName=suzuki-shunsuke/pinact
+          curl -sSfL "https://github.com/suzuki-shunsuke/pinact/releases/download/v4.1.0/pinact_linux_amd64.tar.gz" -o "$RUNNER_TEMP/pinact.tar.gz"
+          echo "8fcbf1b3e95551c82fd995535e3c1defa70e23299ce36eb3afd6c98778de6ca0  $RUNNER_TEMP/pinact.tar.gz" | sha256sum -c
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar xzf "$RUNNER_TEMP/pinact.tar.gz" -C "$RUNNER_TEMP/bin" pinact
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      # golangci-lint runs in its own step below, with its official action.
+      - name: Run pre-commit
+        env:
+          SKIP: golangci-lint
+        run: pre-commit run --all-files --show-diff-on-failure --color=always
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          # renovate: datasource=github-releases depName=golangci/golangci-lint
+          version: v2.15.0
+
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Go tests with race detector and coverage
+        run: go test -race -count=1 -covermode=atomic -coverprofile=coverage.out ./...
+      - name: Coverage summary
+        run: |
+          {
+            echo "### Go coverage"
+            echo
+            echo '```'
+            go tool cover -func=coverage.out
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          go tool cover -func=coverage.out | tail -1
+      - name: Deploy script tests
+        run: python3 -m unittest discover -s deploy -p 'test_*.py'
+      - name: Fuzz smoke
+        run: make fuzz-smoke FUZZTIME=10s
+
+  vuln:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Install govulncheck
+        # renovate: datasource=go depName=golang.org/x/vuln
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+      - name: govulncheck
+        run: make vuln
+
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Build only, to prove the Containerfile builds; release.yml publishes.
+      - name: Build the image with podman
+        run: make image
+      # release.yml builds with buildx, which sets TARGETOS and TARGETARCH
+      # per platform. Build both platforms the same way and check the
+      # binary architecture, so a wrong ARG default cannot ship an amd64
+      # binary in the arm64 image. The final stage has no RUN, so no QEMU.
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Cross-build with buildx and check the binary architecture
+        run: |
+          set -euo pipefail
+          check() {
+            local platform="$1" want="$2" dest
+            dest="$RUNNER_TEMP/image-${platform//\//-}"
+            docker buildx build --platform "$platform" -f Containerfile \
+              --output "type=local,dest=$dest" .
+            file "$dest/jira-gateway"
+            file "$dest/jira-gateway" | grep -q "$want"
+          }
+          check linux/amd64 "x86-64"
+          check linux/arm64 "ARM aarch64"

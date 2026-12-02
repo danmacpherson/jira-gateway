@@ -1,0 +1,10 @@
+# podman reads this file; docker buildx reads Containerfile.dockerignore.
+# Keep the two files the same.
+.git
+.claude
+deploy
+docs
+*.md
+**/testdata/fuzz
+jira-gateway
+coverage.out
