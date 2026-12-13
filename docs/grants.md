@@ -111,7 +111,9 @@ To remove a grant, delete the property
   even when they share a name or an id.
 - A malformed entry skips only that entry with a `grants_skip` warning; the property's other
   entries still load. A property that is not a strict JSON map (or is over the size cap) skips
-  its whole project. Either way, the rest of the table is still served.
+  its whole project. Either way, the rest of the table is still served. The gateway logs the
+  first five malformed entries of a property one by one and the rest in one line,
+  `N more malformed grant entries, not listed`. The `skipped` count includes all of them.
 - **Startup fails closed.** If the first fetch fails, the process exits, exactly as it does when
   the OIDC discovery fetch fails.
 - **A refresh failure keeps the last good table** and logs a `grants_fetch` warning.
@@ -239,14 +241,15 @@ A static grant changes only with a new deploy of the config secret.
 
 | Error code or event | Cause | Fix |
 |---|---|---|
-| `"code":"not_granted"` on every call | No grant matches the token's repository and both ids, or the path's cloud id differs | Check the property's entry for the repository: its key and its `repository_id`, `repository_owner_id`, and the gateway's `cloud_id`. Look for a `grants_skip` event |
+| `"code":"not_granted"` on every call | No grant matches the token's repository and both ids, or the path's cloud id differs | Check the property's entry for the repository: its key, its `repository_id` and its `repository_owner_id`. Check that the cloud id in the request path is the gateway's `cloud_id`. Look for a `grants_skip` event |
 | `"code":"not_granted"` on one issue | The issue moved out of a granted project, or a write call on a project granted `read` | Check the issue's current key and the project's level. The request log line's `reason` says which |
 | `"code":"unauthenticated"` from the check job | The token was requested for another audience, or `TOKEN` is empty because the job lacks `id-token: write` | Set `AUDIENCE` to the gateway's `audience` and add the permission |
-| `grants_skip` with `the property is not a grant map` | The value is not a strict JSON map: not an object, or duplicate keys | Fix the value, then wait one refresh |
-| `grants_skip` with `a grant entry is not a level, repository_id and repository_owner_id object` | An entry holds keys other than exactly those three | Fix the entry |
-| `grants_skip` with `a grant entry's repository, ids or level are invalid` | An entry's key is not `owner/name`, or an id or the level has the wrong shape (ids with a leading zero, a level other than read or write) | Fix the entry |
+| `grants_skip` with `the property is not a grant map` | The value is not a strict JSON map: not an object, duplicate keys (also keys that differ only in case), invalid UTF-8, or nesting deeper than 64 levels | Fix the value, then wait one refresh |
+| `grants_skip` with `a grant entry is not a level, repository_id and repository_owner_id object` | An entry is not an object, or does not hold exactly three keys. A property written as one object with `repository`, `repository_id`, `repository_owner_id` and `level` at the top level logs this four times, once per key | Fix the entry. Write the property as a map keyed by repository, as in step 1 |
+| `grants_skip` with `a grant entry's repository, ids or level are invalid` | An entry's key is not `owner/name`, one of its three keys has another name, or an id or the level has the wrong shape (ids with a leading zero, a level other than read or write) | Fix the entry |
 | `grants_skip` with `the property value is too large` | Over 32,768 bytes | Shorten it |
-| `grants_skip` with `the project is listed twice at different levels` | Two properties grant one project at two levels to the same identity | Keep one level |
+| `grants_skip` with `the project is listed twice at different levels` | One fetch saw the same project twice, with two levels for the same repository. This can happen when the property changes while the gateway reads the project list | Nothing to fix if it is gone at the next refresh |
+| `grants_skip` with `N more malformed grant entries, not listed` | The property has more than five malformed entries | Read the property and fix every entry |
 | `grants_fetch` with `"emptied":true`, then `not_granted` everywhere | A fetch succeeded but found no grant | Check that the service account is in every granted project and that the properties use the gateway's property key |
 | `503` with `"error":"grants unavailable"`, `grants_stale` event | Refreshes failed for 3 intervals | Fix what the `grants_fetch` warnings say. Calls work again after the next successful fetch |
 | Startup exits with `grants fetch from cloud ...` | The first fetch failed | Check the read client's secret mounts and the site. The gateway does not start without a table |
