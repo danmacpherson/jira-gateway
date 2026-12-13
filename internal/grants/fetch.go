@@ -40,6 +40,11 @@ const maxPages = 200
 // the validated project key; no property value is ever part of one.
 const maxDetail = 160
 
+// maxEntrySkipLogs is how many malformed entries of one property are
+// logged one by one in a fetch. Further ones are counted in
+// Stats.Skipped and reported together in a single line.
+const maxEntrySkipLogs = 5
+
 // maxPropertyBytes caps one property value before it is parsed: Jira's own
 // limit is 32,768 characters. A larger value skips its project. A whole
 // search page over the response cap still fails the fetch.
@@ -175,12 +180,31 @@ func (f *Fetcher) fold(byID map[config.Identity]*config.Grant, row projectRow, s
 		skip("project " + row.Key + ": the property is not a grant map")
 		return
 	}
+	// A property can hold thousands of entries, and a project admin
+	// writes it. Every malformed entry is counted, but only the first
+	// maxEntrySkipLogs are logged one by one; the rest share one line,
+	// so one property cannot flood the log on every refresh.
+	entrySkips := 0
+	skipEntry := func(detail string) {
+		entrySkips++
+		if entrySkips > maxEntrySkipLogs {
+			stats.Skipped++
+			return
+		}
+		skip(detail)
+	}
+	defer func() {
+		if more := entrySkips - maxEntrySkipLogs; more > 0 {
+			f.log.Event("WARNING", "grants_skip",
+				"project "+row.Key+": "+strconv.Itoa(more)+" more malformed grant entries, not listed")
+		}
+	}()
 	for name, v := range obj {
 		// An entry holds exactly level, repository_id and
 		// repository_owner_id: any other key set is refused.
 		m, ok := v.(map[string]any)
 		if !ok || len(m) != 3 {
-			skip("project " + row.Key + ": a grant entry is not a level, repository_id and repository_owner_id object")
+			skipEntry("project " + row.Key + ": a grant entry is not a level, repository_id and repository_owner_id object")
 			continue
 		}
 		repoID, _ := m["repository_id"].(string)
@@ -189,7 +213,7 @@ func (f *Fetcher) fold(byID map[config.Identity]*config.Grant, row projectRow, s
 		g, err := config.NewGrant(name, repoID, ownerID, f.cloudID, row.Key, level)
 		if err != nil {
 			// Fixed words only: the error quotes the property value.
-			skip("project " + row.Key + ": a grant entry's repository, ids or level are invalid")
+			skipEntry("project " + row.Key + ": a grant entry's repository, ids or level are invalid")
 			continue
 		}
 		// The table is keyed on the whole identity: an entry naming a
@@ -198,7 +222,7 @@ func (f *Fetcher) fold(byID map[config.Identity]*config.Grant, row projectRow, s
 		id := g.Identity()
 		if prev := byID[id]; prev != nil {
 			if err := prev.AddProject(row.Key, level); err != nil {
-				skip("project " + row.Key + ": the project is listed twice at different levels")
+				skipEntry("project " + row.Key + ": the project is listed twice at different levels")
 			}
 			continue
 		}

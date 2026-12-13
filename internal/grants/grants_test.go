@@ -429,6 +429,44 @@ func TestOldFormatPropertyFailsClosed(t *testing.T) {
 	}
 }
 
+// TestManyMalformedEntriesLogOnce: every malformed entry is counted,
+// but one property logs at most maxEntrySkipLogs of them one by one
+// and a single line for the rest, and its valid entry still loads.
+func TestManyMalformedEntriesLogOnce(t *testing.T) {
+	const bad = 40
+	var b strings.Builder
+	b.WriteString(`{"o/good":{"level":"read","repository_id":"1","repository_owner_id":"9"}`)
+	for i := range bad {
+		fmt.Fprintf(&b, `,"o/bad%d":1`, i)
+	}
+	b.WriteString(`}`)
+	f := &fakeJira{projects: []fakeProject{{"ABC", b.String()}, {"DEF", `{"o/bad":1}`}}}
+	fetch, logBuf := newFetcher(f)
+	store, stats, err := fetch.Fetch(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Grants != 1 || stats.Skipped != bad+1 {
+		t.Fatalf("stats = %+v", stats)
+	}
+	if g := store.Lookup("o/good", "1", "9"); g == nil || !g.HasProject("ABC") {
+		t.Fatalf("the valid entry did not load: %+v", store)
+	}
+	logs := logBuf.String()
+	// ABC: maxEntrySkipLogs lines and one summary. DEF: its own line;
+	// the cap is per property.
+	if n := strings.Count(logs, "grants_skip"); n != maxEntrySkipLogs+2 {
+		t.Fatalf("skip logs = %d: %s", n, logs)
+	}
+	want := fmt.Sprintf("project ABC: %d more malformed grant entries, not listed", bad-maxEntrySkipLogs)
+	if strings.Count(logs, want) != 1 {
+		t.Fatalf("no summary line %q in: %s", want, logs)
+	}
+	if strings.Count(logs, "project DEF:") != 1 {
+		t.Fatalf("DEF's skip was not logged on its own: %s", logs)
+	}
+}
+
 func TestFetchErrors(t *testing.T) {
 	for name, c := range map[string]struct {
 		setup func(*fakeJira)
