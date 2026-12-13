@@ -263,7 +263,7 @@ var (
 	cloudIDRe    = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
 	projectKeyRe = regexp.MustCompile(`^[A-Z][A-Z0-9_]+$`)
 	// The dynamic grant property key, chosen by the operator (for
-	// example fullsend.gateway.grant).
+	// example fullsend.grants).
 	grantsPropertyKeyRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,255}$`)
 )
 
